@@ -29,7 +29,7 @@ function onTabSwitch(tab) {
     if (tab === 'characters') { loadCharacters(); }
     if (tab === 'settings') { loadSettings(); }
     if (tab === 'baserow') { loadBaserowConfig(); }
-    if (tab === 'browse') { loadBrowse(); }
+    if (tab === 'browse') { loadBrowse(); checkReanalyzeOnLoad(); }
     if (tab === 'stats') { loadStats(); }
     if (tab === 'logs') { loadLogs(); startLogsPolling(); loadFailures(); populateFailureSources(); }
 }
@@ -40,6 +40,7 @@ function stopPolling() {
     if (sourcesPolling) { clearInterval(sourcesPolling); sourcesPolling = null; }
     if (typeof scrapePolling !== 'undefined' && scrapePolling) { clearInterval(scrapePolling); scrapePolling = null; }
     if (typeof logsPolling !== 'undefined' && logsPolling) { clearInterval(logsPolling); logsPolling = null; }
+    if (typeof reanalyzePolling !== 'undefined' && reanalyzePolling) { clearInterval(reanalyzePolling); reanalyzePolling = null; }
 }
 
 // ==================== GLOBAL STATUS (always running) ====================
@@ -106,6 +107,17 @@ function renderNavStatus(data) {
             </div>
         `;
         if (stopBtn) stopBtn.style.display = '';
+        if (resumeBtn) resumeBtn.style.display = 'none';
+    } else if (data.reanalysis && (data.reanalysis.status === 'running' || data.reanalysis.status === 'stopping')) {
+        const rPct = data.reanalysis.progress || 0;
+        const rUpdated = data.reanalysis.updated || 0;
+        el.innerHTML = `
+            <div class="nav-status-active" title="Re-analyzing wallpapers: ${rPct}% — ${rUpdated} updated" style="color:#7c3aed">
+                <span class="nav-status-dot" style="background:#7c3aed"></span>
+                <span>Re-analyzing (${rPct}%)</span>
+            </div>
+        `;
+        if (stopBtn) stopBtn.style.display = 'none';
         if (resumeBtn) resumeBtn.style.display = 'none';
     } else if (discoveryRunning) {
         el.innerHTML = `
@@ -1631,6 +1643,124 @@ function renderBrowsePagination(current, totalPages, total) {
     }
 
     el.innerHTML = html;
+}
+
+// ==================== REANALYSIS ====================
+let reanalyzePolling = null;
+
+async function checkReanalyzeOnLoad() {
+    try {
+        const data = await api('/api/reanalyze/status');
+        renderReanalyzeBanner(data);
+        if (data.running) startReanalyzePolling();
+    } catch (e) { /* ignore */ }
+}
+
+async function startReanalysis() {
+    if (!confirm('This will re-analyze ALL wallpapers in Baserow using the current AI model.\n\nExisting titles, alt text, and tags will be overwritten.\n\nContinue?')) return;
+    const btn = document.getElementById('reanalyze-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Starting...'; }
+    try {
+        await api('/api/reanalyze/start', { method: 'POST' });
+        toast('Reanalysis started', 'info');
+        startReanalyzePolling();
+    } catch (e) {
+        toast('Failed to start reanalysis: ' + e.message, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F504; Re-analyze All'; }
+    }
+}
+
+async function stopReanalysis() {
+    try {
+        await api('/api/reanalyze/stop', { method: 'POST' });
+        toast('Stopping reanalysis...', 'info');
+    } catch (e) {
+        toast('Failed to stop: ' + e.message, 'error');
+    }
+}
+
+function startReanalyzePolling() {
+    if (reanalyzePolling) return;
+    updateReanalyzeStatus();
+    reanalyzePolling = setInterval(updateReanalyzeStatus, 2000);
+}
+
+function stopReanalyzePolling() {
+    if (reanalyzePolling) { clearInterval(reanalyzePolling); reanalyzePolling = null; }
+}
+
+async function updateReanalyzeStatus() {
+    try {
+        const data = await api('/api/reanalyze/status');
+        renderReanalyzeBanner(data);
+    } catch (e) {
+        // silently fail
+    }
+}
+
+function renderReanalyzeBanner(data) {
+    const banner = document.getElementById('reanalyze-banner');
+    const doneBanner = document.getElementById('reanalyze-done-banner');
+    const btn = document.getElementById('reanalyze-btn');
+
+    if (!data.job) {
+        if (banner) banner.style.display = 'none';
+        if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F504; Re-analyze All'; }
+        return;
+    }
+
+    const job = data.job;
+
+    if (job.status === 'running' || job.status === 'stopping') {
+        if (banner) banner.style.display = '';
+        if (doneBanner) doneBanner.style.display = 'none';
+        if (btn) { btn.disabled = true; btn.textContent = 'Running...'; }
+
+        const pct = document.getElementById('reanalyze-percent');
+        const bar = document.getElementById('reanalyze-progress-bar');
+        const title = document.getElementById('reanalyze-title');
+        const updated = document.getElementById('reanalyze-updated');
+        const skipped = document.getElementById('reanalyze-skipped');
+        const errors = document.getElementById('reanalyze-errors');
+        const total = document.getElementById('reanalyze-total');
+        const current = document.getElementById('reanalyze-current');
+        const logEl = document.getElementById('reanalyze-log');
+
+        if (pct) pct.textContent = job.progress + '%';
+        if (bar) bar.style.width = job.progress + '%';
+        if (title) title.textContent = job.status === 'stopping' ? 'Stopping reanalysis...' : 'Re-analyzing wallpapers...';
+        if (updated) updated.textContent = job.updated;
+        if (skipped) skipped.textContent = job.skipped;
+        if (errors) errors.textContent = job.errors;
+        if (total) total.textContent = job.processed + '/' + job.total;
+        if (current) current.textContent = 'Current: ' + (job.current_title || '...');
+
+        if (logEl && job.log) {
+            logEl.innerHTML = job.log.map(l => `<div>${esc(l)}</div>`).join('');
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+    } else if (job.status === 'completed' || job.status === 'error') {
+        if (banner) banner.style.display = 'none';
+        if (doneBanner) {
+            doneBanner.style.display = '';
+            const doneText = document.getElementById('reanalyze-done-text');
+            if (doneText) {
+                if (job.status === 'error') {
+                    doneText.innerHTML = `<span style="color:#ef4444">Reanalysis failed.</span> Check logs for details.`;
+                } else {
+                    doneText.textContent = `Reanalysis complete: ${job.updated} updated, ${job.skipped} skipped, ${job.errors} errors out of ${job.total} wallpapers.`;
+                }
+            }
+        }
+        if (btn) { btn.disabled = false; btn.innerHTML = '&#x1F504; Re-analyze All'; }
+        stopReanalyzePolling();
+    }
+}
+
+function dismissReanalyzeDone() {
+    const doneBanner = document.getElementById('reanalyze-done-banner');
+    if (doneBanner) doneBanner.style.display = 'none';
 }
 
 // ==================== BROWSE LIGHTBOX ====================

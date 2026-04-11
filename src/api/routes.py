@@ -422,6 +422,8 @@ async def live_status():
             "next_scrape": next_scrape,
         })
 
+    from src.ai.reanalyze import reanalysis_engine
+
     return {
         "current_job": current_job,
         "engine_paused": scraper_engine.is_paused,
@@ -435,6 +437,7 @@ async def live_status():
         "sources_status": sources_status,
         "disk": get_disk_usage_summary(),
         "disk_ok": has_space_for_scraping(),
+        "reanalysis": reanalysis_engine.current_job,
     }
 
 
@@ -1117,3 +1120,54 @@ async def export_failures(format: str = "csv", source_id: str = "",
             "Content-Disposition": f'attachment; filename="failure_logs_{timestamp}.csv"'
         },
     )
+
+
+# === Wallpaper Reanalysis ===
+
+@router.post("/reanalyze/start")
+async def start_reanalysis(background_tasks: BackgroundTasks):
+    """Start a background job to re-analyze all wallpapers with the current AI model."""
+    from src.ai.reanalyze import reanalysis_engine
+
+    if reanalysis_engine.is_running:
+        raise HTTPException(409, "A reanalysis job is already running")
+
+    # Verify AI is available
+    ai_cfg = config_store.get_section("ai")
+    use_cloud = (
+        ai_cfg.get("cloud_enabled")
+        and ai_cfg.get("cloud_provider")
+        and ai_cfg.get("cloud_api_key")
+    )
+    if not use_cloud and not scraper_engine.captioner.is_available:
+        raise HTTPException(400, "No AI model available. Configure a cloud AI provider or wait for BLIP to load.")
+
+    # Verify Baserow is configured
+    cfg = config_store.get_section("baserow")
+    if not (cfg.get("api_url") and cfg.get("api_token") and cfg.get("table_id")):
+        raise HTTPException(400, "Baserow not configured")
+
+    background_tasks.add_task(reanalysis_engine.run)
+    return {"status": "started", "message": "Reanalysis job started"}
+
+
+@router.post("/reanalyze/stop")
+async def stop_reanalysis():
+    """Stop the running reanalysis job."""
+    from src.ai.reanalyze import reanalysis_engine
+
+    if not reanalysis_engine.is_running:
+        raise HTTPException(400, "No reanalysis job is running")
+    reanalysis_engine.stop()
+    return {"status": "stopping"}
+
+
+@router.get("/reanalyze/status")
+async def reanalysis_status():
+    """Get the current reanalysis job status and progress."""
+    from src.ai.reanalyze import reanalysis_engine
+
+    return {
+        "running": reanalysis_engine.is_running,
+        "job": reanalysis_engine.current_job,
+    }

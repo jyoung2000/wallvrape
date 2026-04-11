@@ -697,7 +697,41 @@
                     </select>
                     <button class="btn btn-primary btn-sm" onclick="loadBrowse()" id="browse-load-btn">Load</button>
                     <button class="btn btn-secondary btn-sm" onclick="retryAllBrowseImages()">Retry Failed</button>
+                    <button class="btn btn-sm" id="reanalyze-btn" onclick="startReanalysis()" style="background:#7c3aed;color:#fff;border:none" title="Re-analyze all wallpapers with the current AI model">&#x1F504; Re-analyze All</button>
                     <span id="browse-count" class="browse-count-text"></span>
+                </div>
+                <!-- Reanalysis progress banner -->
+                <div id="reanalyze-banner" style="display:none" class="scraping-banner">
+                    <div class="scraping-banner-content" style="flex-direction:column;gap:6px;padding:10px 16px">
+                        <div style="display:flex;align-items:center;gap:10px;width:100%">
+                            <span class="spinner"></span>
+                            <span id="reanalyze-title" style="font-weight:600;font-size:14px">Re-analyzing wallpapers...</span>
+                            <span id="reanalyze-percent" style="margin-left:auto;font-weight:700;font-size:15px;color:#7c3aed">0%</span>
+                            <button class="btn btn-sm" onclick="stopReanalysis()" id="reanalyze-stop-btn" style="background:#ef4444;color:#fff;border:none;padding:2px 10px;font-size:12px">Stop</button>
+                        </div>
+                        <div style="width:100%;background:rgba(124,58,237,0.15);border-radius:6px;height:8px;overflow:hidden">
+                            <div id="reanalyze-progress-bar" style="width:0%;height:100%;background:#7c3aed;border-radius:6px;transition:width 0.3s"></div>
+                        </div>
+                        <div style="display:flex;gap:16px;font-size:12px;color:#888">
+                            <span>Updated: <b id="reanalyze-updated">0</b></span>
+                            <span>Skipped: <b id="reanalyze-skipped">0</b></span>
+                            <span>Errors: <b id="reanalyze-errors">0</b></span>
+                            <span>Total: <b id="reanalyze-total">0</b></span>
+                        </div>
+                        <div id="reanalyze-current" style="font-size:12px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%"></div>
+                        <details id="reanalyze-log-details" style="width:100%;margin-top:2px">
+                            <summary style="font-size:12px;color:#888;cursor:pointer">Activity Log</summary>
+                            <div id="reanalyze-log" style="max-height:180px;overflow-y:auto;font-size:11px;font-family:monospace;background:rgba(0,0,0,0.2);border-radius:4px;padding:6px 8px;margin-top:4px;line-height:1.5"></div>
+                        </details>
+                    </div>
+                </div>
+                <!-- Reanalysis completed banner -->
+                <div id="reanalyze-done-banner" style="display:none" class="scraping-banner">
+                    <div class="scraping-banner-content" style="padding:10px 16px;gap:10px">
+                        <span style="font-size:18px">&#x2705;</span>
+                        <span id="reanalyze-done-text" style="font-size:13px"></span>
+                        <button class="btn btn-sm btn-secondary" onclick="dismissReanalyzeDone()" style="margin-left:auto;padding:2px 10px;font-size:12px">Dismiss</button>
+                    </div>
                 </div>
                 <div id="browse-loading-banner" style="display:none" class="scraping-banner">
                     <div class="scraping-banner-content">
