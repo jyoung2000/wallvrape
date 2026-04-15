@@ -1102,6 +1102,27 @@ async function handleDemoUpload(event) {
         document.getElementById('demo-alt').textContent = data.alt || '(none)';
         document.getElementById('demo-tags').textContent = data.tags || '(none)';
         document.getElementById('demo-provider-info').textContent = `${data.provider} / ${data.model}`;
+
+        // Takedown-risk score badge (only shown when AI returned one)
+        const scoreRow = document.getElementById('demo-score-row');
+        if (data.report_score !== null && data.report_score !== undefined) {
+            const score = data.report_score;
+            const badge = document.getElementById('demo-score-badge');
+            const label = document.getElementById('demo-score-label');
+            badge.textContent = score + ' / 100';
+            // Color: green low, yellow mid, red high
+            let bg, fg, lbl;
+            if (score <= 30)      { bg = '#1f4d2e'; fg = '#7ce0a3'; lbl = 'Low risk'; }
+            else if (score <= 69) { bg = '#5a4a1a'; fg = '#f0d36a'; lbl = 'Medium risk'; }
+            else                  { bg = '#5a1f1f'; fg = '#ff8585'; lbl = 'High risk'; }
+            badge.style.background = bg;
+            badge.style.color = fg;
+            label.textContent = lbl;
+            scoreRow.style.display = '';
+        } else {
+            scoreRow.style.display = 'none';
+        }
+
         results.style.display = '';
         toast('Demo caption generated!', 'success');
     } catch (e) {
@@ -1174,9 +1195,13 @@ async function loadSettings() {
             document.getElementById('set-robotic-adjectives').value = data.ai.robotic_adjectives || '';
             document.getElementById('set-junk-tags').value = data.ai.junk_tags || '';
             document.getElementById('set-generic-prefixes').value = data.ai.generic_prefixes || '';
+            // Report Score (takedown risk)
+            document.getElementById('set-report-score-enabled').checked = data.ai.report_score_enabled !== false;
+            document.getElementById('set-report-score-prompt').value = data.ai.report_score_prompt || '';
             // Prefill empty fields with built-in defaults so users can see and edit them
             const prefillFields = [
                 ['cloud_system_prompt', 'set-cloud-system-prompt'],
+                ['report_score_prompt', 'set-report-score-prompt'],
                 ['strip_words', 'set-strip-words'],
                 ['robotic_adjectives', 'set-robotic-adjectives'],
                 ['junk_tags', 'set-junk-tags'],
@@ -1228,6 +1253,8 @@ async function saveSettings() {
                     robotic_adjectives: document.getElementById('set-robotic-adjectives').value,
                     junk_tags: document.getElementById('set-junk-tags').value,
                     generic_prefixes: document.getElementById('set-generic-prefixes').value,
+                    report_score_enabled: document.getElementById('set-report-score-enabled').checked,
+                    report_score_prompt: document.getElementById('set-report-score-prompt').value,
                 },
             }
         });

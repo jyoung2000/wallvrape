@@ -722,13 +722,16 @@ class AICaptioner:
         scraped_alt: str = "",
         scraped_tags: str = "",
         source_url: str = "",
-    ) -> Tuple[str, str, str]:
-        """Generate title, alt_text, tags for an image.
+    ) -> Tuple[str, str, str, Optional[int]]:
+        """Generate title, alt_text, tags, report_score for an image.
 
         Uses scraped metadata for character/media context and BLIP for
         visual description, then merges both into natural captions.
 
-        Returns (title, alt_text, comma_separated_tags).
+        The report_score (0-100) estimates DMCA/takedown risk. It is only
+        populated when the cloud AI path runs; BLIP fallback returns None.
+
+        Returns (title, alt_text, comma_separated_tags, report_score).
         """
         # 1. Extract structured context from scraped metadata
         context = self._extract_context(scraped_title, scraped_alt, scraped_tags, source_url)
@@ -782,7 +785,7 @@ class AICaptioner:
         if use_cloud:
             try:
                 from src.ai.provider import cloud_ai
-                cloud_title, cloud_alt, cloud_tags = await cloud_ai.caption(
+                cloud_title, cloud_alt, cloud_tags, cloud_score = await cloud_ai.caption(
                     provider=cloud_cfg["cloud_provider"],
                     api_key=cloud_cfg["cloud_api_key"],
                     image_path=image_path,
@@ -791,11 +794,12 @@ class AICaptioner:
                     scraped_tags=scraped_tags,
                 )
                 if cloud_title:
+                    score_str = f" (risk: {cloud_score})" if cloud_score is not None else ""
                     logger.info(
                         f"Cloud AI ({cloud_cfg['cloud_provider']}) captioned: "
-                        f"{cloud_title[:50]}"
+                        f"{cloud_title[:50]}{score_str}"
                     )
-                    return cloud_title, cloud_alt, cloud_tags
+                    return cloud_title, cloud_alt, cloud_tags, cloud_score
             except Exception as e:
                 logger.warning(
                     f"Cloud AI captioning failed, falling back to BLIP: {e}"
@@ -816,7 +820,8 @@ class AICaptioner:
         alt_text = self._build_alt(ai, context)
         tags = self._build_tags(ai, context, image_path)
 
-        return title, alt_text, tags
+        # BLIP fallback cannot reason about IP risk — no score.
+        return title, alt_text, tags, None
 
     # ------------------------------------------------------------------
     # Context extraction from scraped metadata

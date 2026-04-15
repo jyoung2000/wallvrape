@@ -421,7 +421,12 @@
                         <div id="demo-results" class="card" style="display:none;background:var(--card-hover)">
                             <div style="margin-bottom:0.5rem"><strong>Title:</strong> <span id="demo-title"></span></div>
                             <div style="margin-bottom:0.5rem"><strong>Alt Text:</strong> <span id="demo-alt" style="color:var(--text-secondary)"></span></div>
-                            <div><strong>Tags:</strong> <span id="demo-tags" style="color:var(--text-muted);font-size:13px"></span></div>
+                            <div style="margin-bottom:0.5rem"><strong>Tags:</strong> <span id="demo-tags" style="color:var(--text-muted);font-size:13px"></span></div>
+                            <div id="demo-score-row" style="margin-bottom:0.5rem;display:none">
+                                <strong>Takedown Risk:</strong>
+                                <span id="demo-score-badge" style="display:inline-block;padding:2px 10px;border-radius:10px;font-weight:600;font-size:13px;margin-left:6px"></span>
+                                <span id="demo-score-label" style="margin-left:8px;font-size:12px;color:var(--text-muted)"></span>
+                            </div>
                             <div style="margin-top:0.5rem;font-size:12px;color:var(--text-muted)">Provider: <span id="demo-provider-info"></span></div>
                         </div>
                     </div>
@@ -440,6 +445,25 @@
                         The word lists control which words are stripped from titles, alt text, and tags.
                         Changes take effect on the next scrape.
                     </p>
+
+                    <!-- Report Score (Takedown Risk) -->
+                    <div class="form-group" style="margin-bottom:1.5rem;padding-bottom:1.5rem;border-bottom:1px solid var(--separator)">
+                        <div class="settings-option" style="margin-bottom:0.5rem">
+                            <input type="checkbox" id="set-report-score-enabled" style="margin-top:3px">
+                            <div class="settings-option-text">
+                                <h4>Takedown Risk Score (0&ndash;100)</h4>
+                                <p>Ask the cloud AI to also rate how likely each wallpaper is to be reported / DMCA'd / removed by free wallpaper sites that don't license IP. Score is written to the <code>Report Score</code> column in Baserow. Requires a <code>Report Score</code> number column in your Baserow table.</p>
+                            </div>
+                        </div>
+                        <label style="margin-top:0.75rem;display:block">Scoring Rubric Prompt</label>
+                        <p style="font-size:12px;color:var(--text-muted);margin-bottom:0.5rem">
+                            The rubric appended to the system prompt that tells the AI how to score takedown risk. Edit to bias the score for your specific use case (e.g. stricter for branded characters, looser for fan art).
+                        </p>
+                        <textarea id="set-report-score-prompt" rows="10"
+                            style="width:100%;font-family:monospace;font-size:12px"></textarea>
+                        <button class="btn btn-secondary btn-sm" style="margin-top:0.4rem"
+                            onclick="resetAIField('report_score_prompt','set-report-score-prompt')">Reset to Default</button>
+                    </div>
 
                     <!-- AI System Prompt -->
                     <div class="form-group" style="margin-bottom:1.5rem">

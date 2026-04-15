@@ -128,11 +128,93 @@ webpage text that may be generic or wrong.
 Return ONLY valid JSON. No markdown fences, no explanation, no commentary."""
 
 
+# Default rubric for the takedown-risk "report score" (0-100).
+# Appended to the system prompt only when report_score_enabled is True.
+# Editable from the Settings UI; empty config = use this default.
+DEFAULT_REPORT_SCORE_PROMPT = """\
+ADDITIONAL FIELD — "report_score":
+
+Also return an integer field "report_score" from 0 to 100 estimating \
+how likely this image is to be REPORTED, DMCA'd, or TAKEN DOWN by a \
+free wallpaper website that does NOT claim ownership of the characters \
+or IP shown.
+
+Higher score = higher takedown risk. Score the image, not the \
+website's policy. Use this rubric:
+
+90-100  Blatant copyrighted IP, trivially identifiable: official \
+character art, screenshots from movies/anime/games, branded logos, \
+movie posters, album covers, watermarked stock photos, unblurred \
+recognizable celebrity faces, sports league imagery, console/game \
+packaging, professional photography with embedded credits.
+
+70-89   Strongly recognizable IP but not an official asset: \
+high-quality fan art that clearly depicts a named character (Goku, \
+Spider-Man, Mario, Naruto, etc.), cosplay of a specific character \
+where the character is the obvious subject, in-engine game \
+screenshots without UI, anime keyvisual-style illustrations of \
+named characters.
+
+40-69   Recognizable franchise/aesthetic but no specific character \
+foreground: generic anime-style girl, generic mecha, a Star Wars-ish \
+spaceship, a clearly Pokemon-inspired creature design, fan art of \
+a setting/world (Hogwarts castle, Halo ring, etc.) without a \
+named protagonist.
+
+15-39   Style-derived but not IP-specific: generic anime aesthetic, \
+generic cyberpunk city, generic fantasy landscape with tropes, \
+AI-generated images that imitate a known style but don't depict a \
+named character, abstract art with brand-adjacent color palettes.
+
+0-14    Low/no risk: original photography of nature, landscapes, \
+abstract patterns, geometric art, generic architecture, plain \
+textures, original digital art with no recognizable IP, public \
+domain subjects (historical paintings, famous out-of-copyright art).
+
+ADJUSTMENTS (apply after picking a base score):
++ 10  Visible studio/publisher watermark or signature of a known artist
++ 10  Image contains a named character AND a franchise logo/title text
++ 5   Image is an obvious crop from a movie still or game screenshot
+- 10  Image is heavily stylized/abstracted to the point of being \
+      arguably transformative
+- 5   Subject is back-turned, silhouetted, or otherwise not clearly \
+      identifiable as the IP
+
+Cap the final score at 0-100. Return as an integer, no % sign.
+
+If you genuinely cannot tell (image too abstract, ambiguous), return \
+a conservative middle estimate (40-50) rather than guessing high or \
+low."""
+
+
 def _get_system_prompt():
-    """Return the user-configured system prompt, or the built-in default."""
+    """Return the user-configured system prompt, or the built-in default.
+
+    When report_score is enabled, also appends the scoring rubric and
+    instructs the model to return a 4th JSON field "report_score".
+    """
     from src.storage.config_store import config_store
     custom = config_store.get("ai", "cloud_system_prompt", default="")
-    return custom if custom and custom.strip() else DEFAULT_SYSTEM_PROMPT
+    base = custom if custom and custom.strip() else DEFAULT_SYSTEM_PROMPT
+
+    if not config_store.get("ai", "report_score_enabled", default=True):
+        return base
+
+    custom_score = config_store.get("ai", "report_score_prompt", default="")
+    score_rubric = (
+        custom_score if custom_score and custom_score.strip()
+        else DEFAULT_REPORT_SCORE_PROMPT
+    )
+
+    # The base prompt says "exactly three fields" — override that and
+    # append the scoring rubric so the model returns four fields.
+    return (
+        base
+        + "\n\n--- ADDITIONAL FIELD ---\n"
+        + "You must return FOUR fields, not three: title, alt, tags, "
+        + "and report_score.\n\n"
+        + score_rubric
+    )
 
 
 class CloudAIProvider:
@@ -174,8 +256,8 @@ class CloudAIProvider:
         model: str = "gemini-2.0-flash",
         scraped_title: str = "",
         scraped_tags: str = "",
-    ) -> Tuple[str, str, str]:
-        """Call Gemini vision API. Returns (title, alt, tags)."""
+    ) -> Tuple[str, str, str, Optional[int]]:
+        """Call Gemini vision API. Returns (title, alt, tags, report_score)."""
         image_bytes = image_path.read_bytes()
         mime = _guess_mime(image_path)
         b64 = base64.standard_b64encode(image_bytes).decode("ascii")
@@ -260,8 +342,8 @@ class CloudAIProvider:
         model: str = "claude-haiku-4-5-20251001",
         scraped_title: str = "",
         scraped_tags: str = "",
-    ) -> Tuple[str, str, str]:
-        """Call Claude vision API. Returns (title, alt, tags)."""
+    ) -> Tuple[str, str, str, Optional[int]]:
+        """Call Claude vision API. Returns (title, alt, tags, report_score)."""
         image_bytes = image_path.read_bytes()
         mime = _guess_mime(image_path)
         b64 = base64.standard_b64encode(image_bytes).decode("ascii")
@@ -344,8 +426,8 @@ class CloudAIProvider:
         model: str = "",
         scraped_title: str = "",
         scraped_tags: str = "",
-    ) -> Tuple[str, str, str]:
-        """Call OpenRouter vision API (OpenAI-compatible). Returns (title, alt, tags)."""
+    ) -> Tuple[str, str, str, Optional[int]]:
+        """Call OpenRouter vision API (OpenAI-compatible). Returns (title, alt, tags, report_score)."""
         # Auto-select model if not specified
         if not model:
             try:
@@ -423,8 +505,8 @@ class CloudAIProvider:
         model: str = "",
         scraped_title: str = "",
         scraped_tags: str = "",
-    ) -> Tuple[str, str, str]:
-        """Route to the correct provider. Returns (title, alt, tags)."""
+    ) -> Tuple[str, str, str, Optional[int]]:
+        """Route to the correct provider. Returns (title, alt, tags, report_score)."""
         if provider == "gemini":
             return await CloudAIProvider.caption_gemini(
                 api_key, image_path,
@@ -476,8 +558,13 @@ def _guess_mime(path: Path) -> str:
     }.get(ext, "image/jpeg")
 
 
-def _parse_json_response(text: str) -> Tuple[str, str, str]:
-    """Extract title, alt, tags from model response (JSON or freeform)."""
+def _parse_json_response(text: str) -> Tuple[str, str, str, Optional[int]]:
+    """Extract title, alt, tags, report_score from model response.
+
+    Returns (title, alt, tags, report_score). report_score is None when
+    the model did not return one (e.g. when the scoring feature is
+    disabled or the response was malformed).
+    """
     text = text.strip()
 
     # Strip markdown code fences if present
@@ -485,34 +572,48 @@ def _parse_json_response(text: str) -> Tuple[str, str, str]:
     text = re.sub(r"\s*```$", "", text)
     text = text.strip()
 
+    def _coerce_score(raw) -> Optional[int]:
+        if raw is None or raw == "":
+            return None
+        try:
+            # Tolerate "85", "85%", " 85 ", 85, 85.0
+            s = str(raw).strip().rstrip("%").strip()
+            n = int(round(float(s)))
+            return max(0, min(100, n))
+        except (ValueError, TypeError):
+            return None
+
     try:
         data = json.loads(text)
         title = str(data.get("title", "")).strip()
         alt = str(data.get("alt", "")).strip()
         tags = str(data.get("tags", "")).strip()
+        score = _coerce_score(data.get("report_score"))
         if title:
-            return title, alt, tags
+            return title, alt, tags, score
     except (json.JSONDecodeError, AttributeError):
         pass
 
-    # Fallback: try to find JSON object in the text
-    json_match = re.search(r"\{[^{}]+\}", text, re.DOTALL)
+    # Fallback: try to find JSON object in the text. Use a non-greedy
+    # match that allows nested values.
+    json_match = re.search(r"\{.*\}", text, re.DOTALL)
     if json_match:
         try:
             data = json.loads(json_match.group())
             title = str(data.get("title", "")).strip()
             alt = str(data.get("alt", "")).strip()
             tags = str(data.get("tags", "")).strip()
+            score = _coerce_score(data.get("report_score"))
             if title:
-                return title, alt, tags
+                return title, alt, tags, score
         except (json.JSONDecodeError, AttributeError):
             pass
 
-    # Last resort: use first line as title
+    # Last resort: use first line as title, no score
     lines = [l.strip() for l in text.split("\n") if l.strip()]
     title = lines[0][:80] if lines else "Untitled"
     alt = lines[1][:200] if len(lines) > 1 else ""
-    return title, alt, ""
+    return title, alt, "", None
 
 
 # --- OpenRouter model discovery ----------------------------------------------

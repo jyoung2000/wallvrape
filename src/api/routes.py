@@ -758,7 +758,7 @@ async def demo_caption(image: UploadFile = File(...)):
             raise HTTPException(400, "Image too large (max 20 MB)")
         temp_path.write_bytes(contents)
 
-        title, alt, tags = await cloud_ai.caption(
+        title, alt, tags, report_score = await cloud_ai.caption(
             provider=provider,
             api_key=api_key,
             image_path=temp_path,
@@ -768,6 +768,7 @@ async def demo_caption(image: UploadFile = File(...)):
             "title": title,
             "alt": alt,
             "tags": tags,
+            "report_score": report_score,
             "provider": provider,
             "model": model or (
                 "gemini-2.0-flash" if provider == "gemini"
@@ -978,13 +979,14 @@ async def update_settings(data: SettingsUpdate):
 @router.get("/ai/defaults")
 async def get_ai_defaults():
     """Return factory-default values for all editable AI prompts/word lists."""
-    from src.ai.provider import DEFAULT_SYSTEM_PROMPT
+    from src.ai.provider import DEFAULT_SYSTEM_PROMPT, DEFAULT_REPORT_SCORE_PROMPT
     from src.ai.captioner import (
         DEFAULT_STRIP_WORDS, DEFAULT_ROBOTIC_ADJECTIVES,
         DEFAULT_JUNK_TAGS, DEFAULT_GENERIC_PREFIXES,
     )
     return {
         "cloud_system_prompt": DEFAULT_SYSTEM_PROMPT,
+        "report_score_prompt": DEFAULT_REPORT_SCORE_PROMPT,
         "strip_words": "\n".join(DEFAULT_STRIP_WORDS),
         "robotic_adjectives": "\n".join(DEFAULT_ROBOTIC_ADJECTIVES),
         "junk_tags": "\n".join(DEFAULT_JUNK_TAGS),

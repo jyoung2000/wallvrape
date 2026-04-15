@@ -60,6 +60,9 @@ DEFAULT_CONFIG = {
         "robotic_adjectives": "",
         "junk_tags": "",
         "generic_prefixes": "",
+        # NEW: takedown-risk scoring
+        "report_score_enabled": True,
+        "report_score_prompt": "",
     },
 }
 

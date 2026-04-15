@@ -142,6 +142,7 @@ class ReanalysisEngine:
         alt_field = field_mapping.get("altText", "Alt Text")
         tags_field = field_mapping.get("categoryTags", "CategoryTags")
         file_field = field_mapping.get("imageFile", "imageFile")
+        score_field = field_mapping.get("reportScore", "Report Score")
 
         try:
             # First pass: count total rows
@@ -212,15 +213,16 @@ class ReanalysisEngine:
 
                         # Run AI captioning
                         new_title, new_alt, new_tags = "", "", ""
+                        new_score: Optional[int] = None
                         if use_cloud:
-                            new_title, new_alt, new_tags = await cloud_ai.caption(
+                            new_title, new_alt, new_tags, new_score = await cloud_ai.caption(
                                 provider=provider,
                                 api_key=api_key,
                                 image_path=temp_path,
                                 model=model,
                             )
                         elif has_local:
-                            new_title, new_alt, new_tags = await scraper_engine.captioner.caption(
+                            new_title, new_alt, new_tags, new_score = await scraper_engine.captioner.caption(
                                 image_path=temp_path,
                             )
 
@@ -239,6 +241,8 @@ class ReanalysisEngine:
                             update_data[alt_field] = new_alt
                         if new_tags:
                             update_data[tags_field] = new_tags
+                        if new_score is not None:
+                            update_data[score_field] = new_score
 
                         if update_data:
                             result = await client.update_row(row_id, update_data)

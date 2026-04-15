@@ -752,7 +752,7 @@ class ScraperEngine:
 
                         file_obj = await self.baserow.upload_file(compressed_path)
 
-                        title, alt_text, tags = await self.captioner.caption(
+                        title, alt_text, tags, report_score = await self.captioner.caption(
                             compressed_path,
                             scraped_title=img.title or "",
                             scraped_alt=img.alt or "",
@@ -793,6 +793,9 @@ class ScraperEngine:
                             logger.info("Upgrade: keeping existing alt text (new one empty)")
                         if tags:
                             update_data[fm.get("categoryTags", "categoryTags")] = tags
+                        # Only write the score when the cloud AI returned one.
+                        if report_score is not None:
+                            update_data[fm.get("reportScore", "Report Score")] = report_score
 
                         updated = await self.baserow.update_row(row_id, update_data)
                         if updated:
@@ -822,8 +825,10 @@ class ScraperEngine:
                         return result
 
             # AI captioning — pass scraped metadata so the captioner can
-            # identify characters, media franchises, and art styles
-            title, alt_text, tags = await self.captioner.caption(
+            # identify characters, media franchises, and art styles.
+            # Cloud AI also returns a 0-100 takedown-risk score; BLIP
+            # fallback returns None (BLIP cannot reason about IP).
+            title, alt_text, tags, report_score = await self.captioner.caption(
                 compressed_path,
                 scraped_title=img.title or "",
                 scraped_alt=img.alt or "",
@@ -858,6 +863,7 @@ class ScraperEngine:
                 categoryTags=tags,
                 imgHash=img_hash,
                 aspect_ratio=aspect,
+                reportScore=report_score,
             )
 
             # Upload to Baserow

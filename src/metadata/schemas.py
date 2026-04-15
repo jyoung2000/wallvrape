@@ -18,6 +18,7 @@ DEFAULT_FIELD_MAPPING = {
     "categoryTags": "CategoryTags",
     "imageFile": "imageFile",
     "imgHash": "imgHash",
+    "reportScore": "Report Score",
 }
 
 
@@ -38,6 +39,8 @@ class WallpaperMetadata(BaseModel):
     imageFile: Optional[list] = None
     imgHash: str = ""
     aspect_ratio: str = ""
+    # 0-100 takedown-risk estimate from cloud AI; None when not scored.
+    reportScore: Optional[int] = None
 
     def to_baserow_dict(self, field_mapping: Optional[dict] = None) -> dict:
         """Convert to Baserow row dict using user's custom field mapping."""
@@ -58,4 +61,8 @@ class WallpaperMetadata(BaseModel):
         if self.imageFile is not None:
             result[mapping.get("imageFile", "imageFile")] = self.imageFile
         result[mapping.get("imgHash", "imgHash")] = self.imgHash
+        # Only emit the score when we actually computed one — keeps existing
+        # rows / BLIP-fallback rows consistent (Baserow column stays blank).
+        if self.reportScore is not None:
+            result[mapping.get("reportScore", "Report Score")] = self.reportScore
         return result
